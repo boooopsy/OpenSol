@@ -3,71 +3,207 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Solana Balance Checker</title>
+    <title>Solana Meme Tracker - P&L</title>
     <script src="https://unpkg.com/@solana/web3.js@latest/lib/index.iife.js"></script>
     <style>
-        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; background-color: #1a1a1a; color: white; }
-        .container { background: #2d2d2d; padding: 2rem; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); width: 100%; max-width: 400px; text-align: center; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; display: flex; flex-direction: column; align-items: center; min-height: 100vh; margin: 0; background-color: #1a1a1a; color: white; padding: 20px; }
+        .container { background: #2d2d2d; padding: 2rem; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); width: 100%; max-width: 450px; text-align: center; margin-bottom: 20px; }
+        
         input { width: 90%; padding: 12px; margin-bottom: 1rem; border-radius: 6px; border: 1px solid #444; background: #1a1a1a; color: white; font-size: 14px; }
         button { width: 100%; padding: 12px; border: none; border-radius: 6px; background: #14f195; color: black; font-weight: bold; cursor: pointer; transition: 0.3s; }
         button:hover { background: #0fa36b; }
-        #result-container { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid #444; }
-        .balance { font-size: 2rem; font-weight: bold; color: #9945FF; }
-        .error { color: #ff4a4a; font-size: 0.9rem; }
-        .loading { font-size: 0.9rem; color: #888; }
+
+        /* Summary Box */
+        .summary-box { background: #252525; padding: 1.2rem; border-radius: 12px; margin-bottom: 1.5rem; display: flex; justify-content: space-around; width: 100%; max-width: 500px; border: 1px solid #444; }
+        .summary-item { text-align: center; }
+        .summary-label { font-size: 0.65rem; color: #888; text-transform: uppercase; margin-bottom: 4px; letter-spacing: 1px; }
+        .summary-value { font-size: 1.2rem; font-weight: bold; }
+
+        /* Ticker Styles */
+        #ticker-container { width: 100%; max-width: 500px; background: #252525; border-radius: 12px; overflow: hidden; border: 1px solid #444; }
+        .ticker-header { background: #333; padding: 12px; font-weight: bold; border-bottom: 1px solid #444; display: flex; justify-content: space-between; font-size: 14px; }
+        .trade-row { display: flex; justify-content: space-between; padding: 15px; border-bottom: 1px solid #333; font-size: 14px; align-items: center; }
+        .trade-row:last-child { border-bottom: none; }
+        
+        .profit { color: #14f195; }
+        .loss { color: #ff4a4a; }
+        .timestamp { color: #888; font-size: 11px; display: block; margin-top: 2px; }
+        .balance { font-size: 2.2rem; font-weight: bold; color: #9945FF; margin-bottom: 10px; display: block;}
+        .loading { font-size: 0.9rem; color: #888; margin-top: 10px; }
     </style>
 </head>
 <body>
 
 <div class="container">
     <h2>Solana Balance</h2>
-    <input type="text" id="wallet-address" placeholder="Enter Wallet Address (Public Key)">
-    <button onclick="fetchBalance()">Check Balance</button>
+    <input type="text" id="wallet-address" placeholder="Enter Wallet Address">
+    <button onclick="runTracker()">Track Portfolio</button>
 
-    <div id="result-container" style="display: none;">
+    <div id="result-container" style="display: none; margin-top: 1.5rem; border-top: 1px solid #444; padding-top: 1rem;">
+        <span class="balance" id="balance-value">0</span>
+        <span style="color: #888;">SOL BALANCE</span>
         <p id="status" class="loading"></p>
-        <div id="balance-display">
-            <span class="balance" id="balance-value">0</span> <span>SOL</span>
-        </div>
     </div>
 </div>
 
+<div id="portfolio-summary" class="summary-box" style="display: none;">
+    <div class="summary-item">
+        <div class="summary-label">Realized</div>
+        <div id="total-realized" class="summary-value">0.00</div>
+    </div>
+    <div class="summary-item">
+        <div class="summary-label">Current Holdings</div>
+        <div id="total-unrealized" class="summary-value">0.00</div>
+    </div>
+    <div class="summary-item" style="border-left: 1px solid #444; padding-left: 15px;">
+        <div class="summary-label">Total Net P&L</div>
+        <div id="total-net" class="summary-value">0.00</div>
+    </div>
+</div>
+
+<div id="ticker-container" style="display: none;">
+    <div class="ticker-header">
+        <span>MEME COIN HISTORY</span>
+        <span>TOTAL P&L (SOL)</span>
+    </div>
+    <div id="ticker-list"></div>
+</div>
+
 <script>
-    async function fetchBalance() {
-        const addressInput = document.getElementById('wallet-address').value.trim();
-        const resultContainer = document.getElementById('result-container');
-        const balanceValue = document.getElementById('balance-value');
-        const status = document.getElementById('status');
+    const API_KEY = "f5dd7a3f-9456-4440-909e-ae4c7d15ee71";
+    const RPC_URL = `https://mainnet.helius-rpc.com/?api-key=${API_KEY}`;
 
-        // PASTE YOUR API URL FROM HELIUS/ALCHEMY HERE
-        const RPC_URL = "https://mainnet.helius-rpc.com/?api-key=f5dd7a3f-9456-4440-909e-ae4c7d15ee71"; 
+    async function runTracker() {
+        const address = document.getElementById('wallet-address').value.trim();
+        if (!address) return alert("Please enter a wallet address.");
 
-        if (!addressInput) {
-            alert("Please enter a wallet address.");
-            return;
+        document.getElementById('result-container').style.display = 'block';
+        document.getElementById('portfolio-summary').style.display = 'flex';
+        document.getElementById('ticker-container').style.display = 'block';
+        
+        document.getElementById('status').innerText = "Syncing with Solana...";
+
+        // Execute all fetches
+        await fetchBalance(address);
+        await fetchTradeHistory(address);
+        
+        document.getElementById('status').innerText = "Update Complete";
+    }
+
+    async function fetchBalance(address) {
+        try {
+            const connection = new solanaWeb3.Connection(RPC_URL, 'confirmed');
+            const publicKey = new solanaWeb3.PublicKey(address);
+            const balance = await connection.getBalance(publicKey);
+            document.getElementById('balance-value').innerText = (balance / 1e9).toLocaleString(undefined, { maximumFractionDigits: 4 });
+        } catch (err) {
+            console.error(err);
         }
+    }
 
-        resultContainer.style.display = 'block';
-        status.innerText = "Connecting to Solana...";
-        status.className = "loading";
+    async function fetchTradeHistory(address) {
+        const list = document.getElementById('ticker-list');
+        list.innerHTML = "<div style='padding:20px; color:#888;'>Analyzing history...</div>";
 
         try {
-            // Validate Address
-            const publicKey = new solanaWeb3.PublicKey(addressInput);
+            // 1. Get Live SOL Price for USD -> SOL conversion
+            const solPriceRes = await fetch('https://api.jup.ag/price/v2?ids=So11111111111111111111111111111111111111112');
+            const solPriceData = await solPriceRes.json();
+            const solPriceUSD = solPriceData.data['So11111111111111111111111111111111111111112'].price;
 
-            // Use your private RPC URL instead of the default one
-            const connection = new solanaWeb3.Connection(RPC_URL, 'confirmed');
-            
-            const balance = await connection.getBalance(publicKey);
-            
-            balanceValue.innerText = (balance / 1000000000).toLocaleString(undefined, { maximumFractionDigits: 4 });
-            status.innerText = "Success!";
-            status.className = "loading"; // Reset color
+            // 2. Fetch History & Current Assets
+            const [historyRes, assetsRes] = await Promise.all([
+                fetch(`https://api.helius.xyz/v0/addresses/${address}/transactions?api-key=${API_KEY}`),
+                fetch(RPC_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        jsonrpc: "2.0", id: "pnl-tracker",
+                        method: "getAssetsByOwner",
+                        params: { ownerAddress: address, displayOptions: { showFungible: true } }
+                    })
+                })
+            ]);
+
+            const historyData = await historyRes.json();
+            const assetsData = await assetsRes.json();
+            const currentHoldings = assetsData.result.items;
+
+            const portfolio = {};
+            let grandTotalRealized = 0;
+            let grandTotalUnrealized = 0;
+
+            // Map History
+            historyData.forEach(tx => {
+                if (tx.type !== "SWAP") return;
+                const isBuy = tx.nativeTransfers.some(nt => nt.fromUserAccount === address);
+                const solAmount = (tx.nativeTransfers[0]?.amount / 1e9) || 0;
+                const tokenTx = tx.tokenTransfers.find(tt => isBuy ? tt.toUserAccount === address : tt.fromUserAccount === address);
+                
+                if (!tokenTx) return;
+                const mint = tokenTx.mint;
+
+                if (!portfolio[mint]) {
+                    portfolio[mint] = { invested: 0, received: 0, name: tx.description.split("swapped")[1]?.trim().split(" ")[2] || "Token" };
+                }
+                isBuy ? portfolio[mint].invested += solAmount : portfolio[mint].received += solAmount;
+            });
+
+            list.innerHTML = "";
+            const allMints = new Set([...Object.keys(portfolio), ...currentHoldings.map(h => h.id)]);
+
+            allMints.forEach(mint => {
+                const hist = portfolio[mint] || { invested: 0, received: 0, name: "Unknown" };
+                const asset = currentHoldings.find(h => h.id === mint);
+                
+                let liveValueSol = 0;
+                let tokenBalance = 0;
+                let displayName = hist.name;
+
+                if (asset && asset.token_info) {
+                    tokenBalance = asset.token_info.balance / Math.pow(10, asset.token_info.decimals);
+                    const priceUsd = asset.token_info.price_info?.price_per_token || 0;
+                    liveValueSol = (tokenBalance * priceUsd) / solPriceUSD;
+                    displayName = asset.content.metadata.symbol || displayName;
+                }
+
+                const realized = hist.received - hist.invested;
+                const totalPnl = realized + liveValueSol;
+                
+                grandTotalRealized += realized;
+                grandTotalUnrealized += liveValueSol;
+
+                if (hist.invested < 0.001 && tokenBalance === 0) return;
+
+                const row = document.createElement('div');
+                row.className = 'trade-row';
+                row.innerHTML = `
+                    <div style="text-align: left;">
+                        <b style="color:#9945FF;">$${displayName}</b>
+                        <span class="timestamp">${tokenBalance > 0 ? tokenBalance.toLocaleString(undefined, {maximumFractionDigits: 0}) + ' held' : 'Position Closed'}</span>
+                    </div>
+                    <div style="text-align: right;">
+                        <div class="${totalPnl >= 0 ? 'profit' : 'loss'}" style="font-weight:bold;">
+                            ${totalPnl >= 0 ? '+' : ''}${totalPnl.toFixed(3)} SOL
+                        </div>
+                        <div style="font-size: 10px; color: #888;">
+                            In: ${hist.invested.toFixed(2)} | Out: ${(hist.received + liveValueSol).toFixed(2)}
+                        </div>
+                    </div>
+                `;
+                list.appendChild(row);
+            });
+
+            // Update Header Stats
+            document.getElementById('total-realized').innerText = `${grandTotalRealized.toFixed(2)} SOL`;
+            document.getElementById('total-unrealized').innerText = `${grandTotalUnrealized.toFixed(2)} SOL`;
+            const net = grandTotalRealized + grandTotalUnrealized;
+            document.getElementById('total-net').innerText = `${net.toFixed(2)} SOL`;
+            document.getElementById('total-net').className = `summary-value ${net >= 0 ? 'profit' : 'loss'}`;
+
         } catch (err) {
-            console.error("Detailed Error:", err);
-            status.className = "error";
-            status.innerText = "Error: " + (err.message.includes("403") ? "RPC Access Denied - Check API Key" : "Invalid Address");
-            balanceValue.innerText = "0";
+            console.error(err);
+            list.innerHTML = "<div style='padding:20px; color:#ff4a4a;'>Error fetching data.</div>";
         }
     }
 </script>
