@@ -103,15 +103,28 @@
 
     async function fetchTradeHistory(address) {
         const list = document.getElementById('ticker-list');
-        list.innerHTML = "<div style='padding:20px; color:#888;'>Analyzing history...</div>";
+        const summary = document.getElementById('portfolio-summary');
+        list.innerHTML = "Calculating SOL P&L...";
+
+        // YOUR JUPITER API KEY (Get it free at portal.jup.ag)
+        const JUP_API_KEY = "bbd59c42-3757-41fe-9ed9-57561ee29a47"; 
 
         try {
-            // 1. Get Live SOL Price for USD -> SOL conversion
-            const solPriceRes = await fetch('https://api.jup.ag/price/v2?ids=So11111111111111111111111111111111111111112');
-            const solPriceData = await solPriceRes.json();
-            const solPriceUSD = solPriceData.data['So11111111111111111111111111111111111111112'].price;
+            // 1. Fetch live SOL price with Authorization Header
+            const solPriceRes = await fetch('https://api.jup.ag/price/v2?ids=So11111111111111111111111111111111111111112', {
+                headers: { 'Authorization': `Bearer ${JUP_API_KEY}` }
+            });
+            
+            if (!solPriceRes.ok) throw new Error("Jupiter API Key Error (401)");
 
-            // 2. Fetch History & Current Assets
+            const solPriceData = await solPriceRes.json();
+            
+            // Safety check for the specific SOL data object
+            const solData = solPriceData.data['So11111111111111111111111111111111111111112'];
+            if (!solData) throw new Error("Could not parse SOL price data");
+            const solPriceUSD = solData.price;
+
+            // 2. Fetch History & Current Assets from Helius
             const [historyRes, assetsRes] = await Promise.all([
                 fetch(`https://api.helius.xyz/v0/addresses/${address}/transactions?api-key=${API_KEY}`),
                 fetch(RPC_URL, {
@@ -202,8 +215,11 @@
             document.getElementById('total-net').className = `summary-value ${net >= 0 ? 'profit' : 'loss'}`;
 
         } catch (err) {
-            console.error(err);
-            list.innerHTML = "<div style='padding:20px; color:#ff4a4a;'>Error fetching data.</div>";
+            console.error("Tracker Error:", err);
+            list.innerHTML = `<div style='padding:20px; color:#ff4a4a;'>
+                <b>Error:</b> ${err.message}<br>
+                <small>Ensure your Jupiter API Key is set and valid.</small>
+            </div>`;
         }
     }
 </script>
