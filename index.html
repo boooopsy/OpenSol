@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Solana Balance Checker</title>
+    <script src="https://unpkg.com/@solana/web3.js@latest/lib/index.iife.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; background-color: #1a1a1a; color: white; }
+        .container { background: #2d2d2d; padding: 2rem; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); width: 100%; max-width: 400px; text-align: center; }
+        input { width: 90%; padding: 12px; margin-bottom: 1rem; border-radius: 6px; border: 1px solid #444; background: #1a1a1a; color: white; font-size: 14px; }
+        button { width: 100%; padding: 12px; border: none; border-radius: 6px; background: #14f195; color: black; font-weight: bold; cursor: pointer; transition: 0.3s; }
+        button:hover { background: #0fa36b; }
+        #result-container { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid #444; }
+        .balance { font-size: 2rem; font-weight: bold; color: #9945FF; }
+        .error { color: #ff4a4a; font-size: 0.9rem; }
+        .loading { font-size: 0.9rem; color: #888; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Solana Balance</h2>
+    <input type="text" id="wallet-address" placeholder="Enter Wallet Address (Public Key)">
+    <button onclick="fetchBalance()">Check Balance</button>
+
+    <div id="result-container" style="display: none;">
+        <p id="status" class="loading"></p>
+        <div id="balance-display">
+            <span class="balance" id="balance-value">0</span> <span>SOL</span>
+        </div>
+    </div>
+</div>
+
+<script>
+    async function fetchBalance() {
+        const addressInput = document.getElementById('wallet-address').value.trim();
+        const resultContainer = document.getElementById('result-container');
+        const balanceValue = document.getElementById('balance-value');
+        const status = document.getElementById('status');
+
+        // PASTE YOUR API URL FROM HELIUS/ALCHEMY HERE
+        const RPC_URL = "https://mainnet.helius-rpc.com/?api-key=f5dd7a3f-9456-4440-909e-ae4c7d15ee71"; 
+
+        if (!addressInput) {
+            alert("Please enter a wallet address.");
+            return;
+        }
+
+        resultContainer.style.display = 'block';
+        status.innerText = "Connecting to Solana...";
+        status.className = "loading";
+
+        try {
+            // Validate Address
+            const publicKey = new solanaWeb3.PublicKey(addressInput);
+
+            // Use your private RPC URL instead of the default one
+            const connection = new solanaWeb3.Connection(RPC_URL, 'confirmed');
+            
+            const balance = await connection.getBalance(publicKey);
+            
+            balanceValue.innerText = (balance / 1000000000).toLocaleString(undefined, { maximumFractionDigits: 4 });
+            status.innerText = "Success!";
+            status.className = "loading"; // Reset color
+        } catch (err) {
+            console.error("Detailed Error:", err);
+            status.className = "error";
+            status.innerText = "Error: " + (err.message.includes("403") ? "RPC Access Denied - Check API Key" : "Invalid Address");
+            balanceValue.innerText = "0";
+        }
+    }
+</script>
+
+</body>
+</html>
